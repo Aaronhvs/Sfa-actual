@@ -211,7 +211,7 @@ export default function PlayerPage() {
           </section>
         )}
 
-        <ProfileStyle playerId={player.id} scope={season} available={player.available_scopes} stats={seasonStats} matches={player.matches} />
+        <ProfileStyle playerId={player.id} scope={season} available={player.available_scopes} stats={seasonStats} matches={player.matches} position={player.position} />
 
         <ProfileContext events={events} fixtures={fixtures} team={player.team} />
 

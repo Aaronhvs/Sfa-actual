@@ -504,6 +504,10 @@ const AXES: Axis[] = [
   { key: 'pass', label: 'Pase', elite: 92, value: (s) => s.passes_accuracy_avg, format: (s) => `${Math.round(s.passes_accuracy_avg)} % de acierto` },
 ]
 
+// The accuracy average is weighted by passes, so this recovers the completed count.
+const passesCompleted = (s: PlayerSeasonStats) => Math.round((s.passes_total * s.passes_accuracy_avg) / 100)
+const defensiveActions = (s: PlayerSeasonStats) => s.tackles_won + s.interceptions + s.blocks
+
 const COUNTS: Record<string, (s: PlayerSeasonStats) => number> = {
   goals: (s) => s.goals,
   assists: (s) => s.assists,
@@ -511,7 +515,20 @@ const COUNTS: Record<string, (s: PlayerSeasonStats) => number> = {
   dribbles: (s) => s.dribbles_won,
   shots: (s) => s.shots_on,
   duels: (s) => s.duels_won,
+  defense: defensiveActions,
+  pass: passesCompleted,
 }
+
+type FocusCard = 'shots' | 'creation' | 'dribbles' | 'pass' | 'defense'
+
+// Each position opens with what defines its game; goals matter less for a holding midfielder.
+const CARD_ORDER: Record<string, FocusCard[]> = {
+  MC: ['pass', 'defense', 'creation', 'dribbles'],
+  DC: ['defense', 'pass', 'creation', 'dribbles'],
+  LAT: ['defense', 'pass', 'creation', 'dribbles'],
+  GK: ['defense', 'pass', 'creation', 'dribbles'],
+}
+const DEFAULT_CARD_ORDER: FocusCard[] = ['shots', 'creation', 'dribbles', 'pass']
 
 function previousSeasonScope(scope: string, available: string[]) {
   const match = /^season-(\d{4})$/.exec(scope)
@@ -551,12 +568,13 @@ function Radar({ current, previous }: { current: PlayerSeasonStats; previous: Pl
   )
 }
 
-export function ProfileStyle({ playerId, scope, available, stats, matches }: {
+export function ProfileStyle({ playerId, scope, available, stats, matches, position }: {
   playerId: number
   scope: string
   available: string[]
   stats: PlayerSeasonStats | null
   matches: number
+  position?: string | null
 }) {
   const [previous, setPrevious] = useState<PlayerSeasonStats | null>(null)
   const prevScope = previousSeasonScope(scope, available)
@@ -584,9 +602,88 @@ export function ProfileStyle({ playerId, scope, available, stats, matches }: {
   const creationMax = Math.max(...creation.map((item) => item.value), 1)
   const duelPct = s.duel_win_rate != null ? Math.round(s.duel_win_rate * 100) : s.duels_total ? Math.round((s.duels_won / s.duels_total) * 100) : 0
   const passPct = Math.round(s.passes_accuracy_avg)
+  const completed = passesCompleted(s)
+  const defense = [
+    { label: 'Entradas ganadas', value: s.tackles_won },
+    { label: 'Intercepciones', value: s.interceptions },
+    { label: 'Bloqueos', value: s.blocks },
+  ]
+  const defenseTotal = defensiveActions(s)
+  const defenseMax = Math.max(...defense.map((item) => item.value), 1)
+  const cardOrder = CARD_ORDER[position ?? ''] ?? DEFAULT_CARD_ORDER
   const dribbleTries = Math.max(s.dribbles_attempts, s.dribbles_won)
   const dribblePct = dribbleTries ? Math.round((s.dribbles_won / dribbleTries) * 100) : null
   const currentLabel = scope.startsWith('season-') ? seasonLabel(scope.slice(7)) : 'Periodo actual'
+  const int = (value: number) => value.toLocaleString('es-ES')
+
+  const cards: Record<FocusCard, JSX.Element> = {
+    shots: (
+      <article key="shots" className="pf-panel pf-focus">
+        <span className="pf-eyebrow">Remate</span>
+        <h3>{shotsPerGoal ? `Un gol cada ${one(shotsPerGoal)} tiros` : `${s.shots_total} tiros sin gol`}</h3>
+        <ul className="pf-funnel">
+          <li style={{ '--w': 1 } as CSSProperties}><b>{s.shots_total}</b> tiros</li>
+          <li className="is-mid" style={{ '--w': s.shots_on / funnelMax } as CSSProperties}><b>{s.shots_on}</b> a puerta</li>
+          <li className="is-top" style={{ '--w': Math.max(s.goals / funnelMax, 0.18) } as CSSProperties}><b>{s.goals}</b> goles</li>
+        </ul>
+        <small>{s.goals > 0 ? `Un gol cada ${Math.round(s.minutes / s.goals)} minutos` : 'Todavía sin goles'}</small>
+      </article>
+    ),
+    creation: (
+      <article key="creation" className="pf-panel pf-focus">
+        <span className="pf-eyebrow">Creación</span>
+        <h3>{one(per90(s.passes_key, s))} pases clave cada 90'</h3>
+        <ul className="pf-mini-bars">
+          {creation.map((item) => (
+            <li key={item.label}>
+              <span>{item.label}</span>
+              <i aria-hidden="true"><em style={{ width: `${(item.value / creationMax) * 100}%` }} /></i>
+              <b>{item.value}</b>
+            </li>
+          ))}
+        </ul>
+        <small>{s.assists} asistencias en {matches} partidos</small>
+      </article>
+    ),
+    dribbles: (
+      <article key="dribbles" className="pf-panel pf-focus">
+        <span className="pf-eyebrow">Regate</span>
+        <h3>{dribblePct != null ? `Completa ${Math.round(dribblePct / 10)} de cada 10` : 'Sin regates intentados'}</h3>
+        <ul className="pf-funnel">
+          <li style={{ '--w': 1 } as CSSProperties}><b>{dribbleTries}</b> intentados</li>
+          <li className="is-top" style={{ '--w': Math.max(s.dribbles_won / Math.max(dribbleTries, 1), 0.18) } as CSSProperties}><b>{s.dribbles_won}</b> completados</li>
+        </ul>
+        <small>{dribblePct != null ? `${dribblePct} % de acierto · ${one(per90(s.dribbles_won, s))} completados por 90'` : 'Todavía sin regates'}</small>
+      </article>
+    ),
+    pass: (
+      <article key="pass" className="pf-panel pf-focus">
+        <span className="pf-eyebrow">Pase</span>
+        <h3>{s.passes_total > 0 ? `${int(completed)} pases completados` : 'Sin pases registrados'}</h3>
+        <ul className="pf-funnel">
+          <li style={{ '--w': 1 } as CSSProperties}><b>{int(s.passes_total)}</b> intentados</li>
+          <li className="is-top" style={{ '--w': Math.max(passPct / 100, 0.18) } as CSSProperties}><b>{int(completed)}</b> completados</li>
+        </ul>
+        <small>{passPct} % de acierto · {Math.round(per90(s.passes_total, s))} pases cada 90' · {s.passes_key} pases clave</small>
+      </article>
+    ),
+    defense: (
+      <article key="defense" className="pf-panel pf-focus">
+        <span className="pf-eyebrow">Defensa</span>
+        <h3>{int(defenseTotal)} acciones defensivas</h3>
+        <ul className="pf-mini-bars">
+          {defense.map((item) => (
+            <li key={item.label}>
+              <span>{item.label}</span>
+              <i aria-hidden="true"><em style={{ width: `${(item.value / defenseMax) * 100}%` }} /></i>
+              <b>{item.value}</b>
+            </li>
+          ))}
+        </ul>
+        <small>{one(per90(defenseTotal, s))} por 90' · {duelPct} % de duelos ganados ({s.duels_won} de {s.duels_total})</small>
+      </article>
+    ),
+  }
 
   return (
     <section className="pf-style" aria-labelledby="pf-style-title">
@@ -601,14 +698,14 @@ export function ProfileStyle({ playerId, scope, available, stats, matches }: {
         <div className="pf-style__grid">
           <Radar current={s} previous={previous} />
           <ul className="pf-axes">
-            {AXES.filter((axis) => axis.key !== 'pass' && axis.key !== 'defense').map((axis) => {
+            {AXES.map((axis) => {
               const ratio = Math.min(axis.value(s) / axis.elite, 1)
               const prevRatio = previous ? Math.min(axis.value(previous) / axis.elite, 1) : null
               return (
                 <li key={axis.key}>
                   <span className="pf-axes__label">{axis.label}</span>
                   <small>{axis.format(s)}</small>
-                  <b>{COUNTS[axis.key]?.(s) ?? ''}</b>
+                  <b>{int(COUNTS[axis.key]?.(s) ?? 0)}</b>
                   <i aria-hidden="true">
                     <em style={{ width: `${ratio * 100}%` }} />
                     {prevRatio != null && <u style={{ left: `${prevRatio * 100}%` }} />}
@@ -621,51 +718,7 @@ export function ProfileStyle({ playerId, scope, available, stats, matches }: {
       </div>
 
       <div className="pf-style__cards">
-        <article className="pf-panel pf-focus">
-          <span className="pf-eyebrow">Remate</span>
-          <h3>{shotsPerGoal ? `Un gol cada ${one(shotsPerGoal)} tiros` : `${s.shots_total} tiros sin gol`}</h3>
-          <ul className="pf-funnel">
-            <li style={{ '--w': 1 } as CSSProperties}><b>{s.shots_total}</b> tiros</li>
-            <li className="is-mid" style={{ '--w': s.shots_on / funnelMax } as CSSProperties}><b>{s.shots_on}</b> a puerta</li>
-            <li className="is-top" style={{ '--w': Math.max(s.goals / funnelMax, 0.18) } as CSSProperties}><b>{s.goals}</b> goles</li>
-          </ul>
-          <small>{s.goals > 0 ? `Un gol cada ${Math.round(s.minutes / s.goals)} minutos` : 'Todavía sin goles'}</small>
-        </article>
-
-        <article className="pf-panel pf-focus">
-          <span className="pf-eyebrow">Creación</span>
-          <h3>{one(per90(s.passes_key, s))} pases clave cada 90'</h3>
-          <ul className="pf-mini-bars">
-            {creation.map((item) => (
-              <li key={item.label}>
-                <span>{item.label}</span>
-                <i aria-hidden="true"><em style={{ width: `${(item.value / creationMax) * 100}%` }} /></i>
-                <b>{item.value}</b>
-              </li>
-            ))}
-          </ul>
-          <small>{s.assists} asistencias en {matches} partidos</small>
-        </article>
-
-        <article className="pf-panel pf-focus">
-          <span className="pf-eyebrow">Regate</span>
-          <h3>{dribblePct != null ? `Completa ${Math.round(dribblePct / 10)} de cada 10` : 'Sin regates intentados'}</h3>
-          <ul className="pf-funnel">
-            <li style={{ '--w': 1 } as CSSProperties}><b>{dribbleTries}</b> intentados</li>
-            <li className="is-top" style={{ '--w': Math.max(s.dribbles_won / Math.max(dribbleTries, 1), 0.18) } as CSSProperties}><b>{s.dribbles_won}</b> completados</li>
-          </ul>
-          <small>{dribblePct != null ? `${dribblePct} % de acierto · ${one(per90(s.dribbles_won, s))} completados por 90'` : 'Todavía sin regates'}</small>
-        </article>
-
-        <article className="pf-panel pf-focus">
-          <span className="pf-eyebrow">Con balón</span>
-          <h3>{Math.round(per90(s.passes_total, s))} pases cada 90'</h3>
-          <div className="pf-dials">
-            <span className="pf-dial" style={{ '--p': passPct / 100 } as CSSProperties}><b>{passPct}%</b><small>pases buenos</small></span>
-            <span className="pf-dial is-blue" style={{ '--p': duelPct / 100 } as CSSProperties}><b>{duelPct}%</b><small>duelos ganados</small></span>
-          </div>
-          <small>{s.passes_total.toLocaleString('es-ES')} pases · {s.duels_total} duelos · {s.tackles_won} entradas · {s.interceptions} intercepciones</small>
-        </article>
+        {cardOrder.map((card) => cards[card])}
       </div>
     </section>
   )
