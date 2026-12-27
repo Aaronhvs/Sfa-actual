@@ -1038,8 +1038,8 @@ export function ProfileHonors({ achievements, honors }: { achievements: PlayerCo
               </ul>
             </div>
           )}
-          <HonorList title="Distinciones individuales" items={honors.filter((honor) => !honor.is_provisional)} />
-          <HonorList title="En juego · suman al terminar" items={honors.filter((honor) => honor.is_provisional)} />
+          <HonorList title="Distinciones individuales" items={honors.filter((honor) => !isLiveHonor(honor))} />
+          <HonorList title="Bonos en vivo" items={honors.filter(isLiveHonor)} />
         </div>
       )}
     </section>
@@ -1054,10 +1054,11 @@ function HonorList({ title, items }: { title: string; items: PlayerIndividualHon
       <ul>
         {items.map((honor) => (
           <li key={honor.honor_id}>
-            <span className="pf-runs__badge is-award" aria-hidden="true">{honor.is_provisional ? '☆' : '★'}</span>
+            <span className="pf-runs__badge is-award" aria-hidden="true">{isLiveHonor(honor) ? '☆' : '★'}</span>
             <span className="pf-runs__copy">
               <strong>{honor.is_provisional && 'Va líder: '}{honorLabel(honor)}</strong>
               <small>{honorContext(honor)} · {honorEvidence(honor)}</small>
+              {honor.is_provisional && !!honor.pending_bonus_pts && <small>+{pts(honor.pending_bonus_pts)} si termina primero</small>}
             </span>
             {honor.bonus_pts > 0 && <b>+{pts(honor.bonus_pts)}</b>}
           </li>
@@ -1067,8 +1068,30 @@ function HonorList({ title, items }: { title: string; items: PlayerIndividualHon
   )
 }
 
+const LIVE_HONOR_TYPES = new Set<PlayerIndividualHonor['honor_type']>(['league_leader', 'champions_podium', 'season_lead'])
+
+/** Bonuses earned while the season runs, as opposed to awards already decided. */
+function isLiveHonor(honor: PlayerIndividualHonor) {
+  return Boolean(honor.is_provisional) || LIVE_HONOR_TYPES.has(honor.honor_type)
+}
+
+const SEASON_LEAD_LABELS: Record<string, string> = {
+  goal_contributions_per90: 'Más goles y asistencias',
+  goals_per90: 'Más goles por partido',
+  shot_conversion: 'El más eficaz de cara a puerta',
+  key_passes_per90: 'Más ocasiones creadas',
+  dribbles_per90: 'Más regates por partido',
+  defensive_actions_per90: 'Más acciones defensivas',
+  duel_win_rate: 'Más duelos ganados',
+  save_rate: 'Mejor porcentaje de paradas',
+  big_game_points_per90: 'El mejor en partidos grandes',
+}
+
 /** The season award covers every competition; a league or tournament has its own top scorer. */
 function honorLabel(honor: PlayerIndividualHonor) {
+  if (honor.honor_type === 'league_leader') return 'Su equipo, líder de liga'
+  if (honor.honor_type === 'champions_podium') return 'Su equipo, en el top 3'
+  if (honor.honor_type === 'season_lead') return `Nº 1: ${SEASON_LEAD_LABELS[honor.context_label] ?? 'líder de la temporada'}`
   if (honor.honor_type === 'top_scorer' && honor.competition_id != null) {
     return honor.context_label === 'La Liga' ? 'Pichichi' : 'Máximo goleador'
   }
@@ -1082,6 +1105,10 @@ function honorContext(honor: PlayerIndividualHonor) {
 
 function honorEvidence(honor: PlayerIndividualHonor) {
   const value = Math.round(honor.metric_value).toLocaleString('es-ES')
+  if (honor.honor_type === 'season_lead') return 'puesto 1 en Europa'
+  if (honor.honor_type === 'league_leader' || honor.honor_type === 'champions_podium') {
+    return `${value} ${honor.metric_value === 1 ? 'jornada' : 'jornadas'}`
+  }
   if (honor.honor_type === 'top_scorer') return `${value} goles`
   if (honor.honor_type === 'top_assister') return `${value} asistencias`
   const rate = honor.metric_rate != null ? ` · ${Math.round(honor.metric_rate * 100)} %` : ''

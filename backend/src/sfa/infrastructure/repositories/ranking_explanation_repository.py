@@ -68,6 +68,9 @@ HONOR_LABELS_ES = {
     "top_assister": "M\u00e1ximo asistidor",
     "best_dribbler": "Mejor regateador",
     "duel_king": "Rey de los duelos",
+    "league_leader": "Jornadas lider de liga",
+    "champions_podium": "Jornadas en el podio de la Champions",
+    "season_lead": "Numero 1 de la temporada",
 }
 COMPETITION_NAMES_ES = {
     "World Cup": "Mundial",

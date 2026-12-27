@@ -119,18 +119,9 @@ async def _run(
                 )
                 recalculated_seasons.add(source.season)
 
-            from sfa.application.use_cases.infer_individual_honors import (
-                InferIndividualHonorsUseCase,
-            )
-            from sfa.infrastructure.repositories.individual_honor_repository import (
-                IndividualHonorRepository,
-            )
+            from sfa.core.dependencies import get_infer_individual_honors_use_case
 
-            honor_use_case = InferIndividualHonorsUseCase(
-                IndividualHonorRepository(lock_session),
-                SeasonRepository(lock_session),
-                ScoringRulesVersionRepository(lock_session),
-            )
+            honor_use_case = get_infer_individual_honors_use_case(lock_session)
             await honor_use_case.execute(scope.key, rules_version_id)
             available_scopes = await SeasonRepository(lock_session).get_available_seasons()
             source_seasons = {source.season for source in scope.sources}

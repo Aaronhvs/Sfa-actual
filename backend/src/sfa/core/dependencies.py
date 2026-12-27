@@ -578,6 +578,21 @@ async def get_individual_honor_repository(
     return IndividualHonorRepository(db)
 
 
+def get_infer_individual_honors_use_case(session: AsyncSession, live_bonuses_enabled: bool | None = None):
+    from sfa.application.use_cases.calculate_live_bonuses import CalculateLiveBonusesUseCase
+    from sfa.application.use_cases.infer_individual_honors import InferIndividualHonorsUseCase
+    from sfa.core.config import get_settings
+    from sfa.infrastructure.repositories.live_bonus_repository import LiveBonusRepository
+
+    enabled = get_settings().LIVE_BONUSES_ENABLED if live_bonuses_enabled is None else live_bonuses_enabled
+    live = CalculateLiveBonusesUseCase(
+        LiveBonusRepository(session, PlayerLeadsRepository(session), PlayerLeadsCalculator())
+    ) if enabled else None
+    return InferIndividualHonorsUseCase(
+        IndividualHonorRepository(session), SeasonRepository(session), ScoringRulesVersionRepository(session), live,
+    )
+
+
 async def get_player_individual_honors_use_case(
     honor_repo: Annotated[IndividualHonorRepository, Depends(get_individual_honor_repository)],
     ver_repo: Annotated[
@@ -810,15 +825,13 @@ def get_season_event_integrity_use_cases(session, journal_directory):
 
 def get_season_event_integrity_recalculation_use_cases(session):
     from sfa.application.use_cases.calculate_achievement_bonuses import CalculateAchievementBonusesUseCase
-    from sfa.application.use_cases.infer_individual_honors import InferIndividualHonorsUseCase
     from sfa.infrastructure.repositories.competition_achievement_repository import CompetitionAchievementRepository
-    from sfa.infrastructure.repositories.individual_honor_repository import IndividualHonorRepository
 
     rules = ScoringRulesVersionRepository(session)
     return (
         CalculateScoresForRulesVersionUseCase(rules, PlayerEventScoreRepository(session)),
         CalculateAchievementBonusesUseCase(CompetitionAchievementRepository(session), rules),
-        InferIndividualHonorsUseCase(IndividualHonorRepository(session), SeasonRepository(session), rules),
+        get_infer_individual_honors_use_case(session),
     )
 
 
@@ -846,14 +859,12 @@ def get_competition_title_correction_use_cases(session, journal_directory):
     from pathlib import Path
 
     from sfa.application.use_cases.apply_competition_title_correction import ApplyCompetitionTitleCorrectionUseCase
-    from sfa.application.use_cases.infer_individual_honors import InferIndividualHonorsUseCase
     from sfa.application.use_cases.infer_league_champions import InferLeagueChampionsUseCase
     from sfa.application.use_cases.prepare_competition_title_correction import PrepareCompetitionTitleCorrectionUseCase
     from sfa.infrastructure.repositories.competition_title_correction_repository import (
         CompetitionTitleCorrectionRepository,
     )
     from sfa.infrastructure.repositories.file_integrity_journal import FileIntegrityJournal
-    from sfa.infrastructure.repositories.individual_honor_repository import IndividualHonorRepository
 
     achievements = CompetitionAchievementRepository(session)
     rules = ScoringRulesVersionRepository(session)
@@ -865,6 +876,6 @@ def get_competition_title_correction_use_cases(session, journal_directory):
             repository, journal, InferLeagueChampionsUseCase(achievements, rules),
             InferCompetitionAchievementsUseCase(InferAchievementsRepository(session), achievements, rules),
             CalculateAchievementBonusesUseCase(achievements, rules),
-            InferIndividualHonorsUseCase(IndividualHonorRepository(session), SeasonRepository(session), rules),
+            get_infer_individual_honors_use_case(session),
         ),
     )

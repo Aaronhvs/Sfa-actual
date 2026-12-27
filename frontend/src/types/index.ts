@@ -523,7 +523,7 @@ export interface PlayerCompetitionAchievement {
 
 export interface PlayerIndividualHonor {
   honor_id: number
-  honor_type: 'top_scorer' | 'top_assister' | 'best_dribbler' | 'duel_king'
+  honor_type: 'top_scorer' | 'top_assister' | 'best_dribbler' | 'duel_king' | 'league_leader' | 'champions_podium' | 'season_lead'
   scope_key: string
   scope_label: string
   context_label: string

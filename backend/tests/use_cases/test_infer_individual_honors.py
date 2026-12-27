@@ -235,3 +235,25 @@ async def test_league_and_season_top_scorer_both_pay_once_all_is_finished() -> N
     }
     assert scorer["overall"] == 3000
     assert scorer["competition:2026:1"] == 1200
+
+
+@pytest.mark.anyio
+async def test_live_bonuses_pay_half_until_the_award_is_decided() -> None:
+    from sfa.application.use_cases.calculate_live_bonuses import CalculateLiveBonusesUseCase
+    from tests.use_cases.test_calculate_live_bonuses import FakeLiveBonusRepository
+
+    repo = FakeHonorRepository(
+        [HonorCandidateStats(35, 27, 4, 1496, 28, 51, 56, 111)],
+        [HonorCompetitionDTO(1, "La Liga", "2026")],
+        {("2026", 1)},
+    )
+    await InferIndividualHonorsUseCase(
+        repo, FakeSeasonRepository(_two_competition_scope()), FakeRulesRepository(),
+        CalculateLiveBonusesUseCase(FakeLiveBonusRepository()),
+    ).execute("season-2026", 4)
+
+    scorer = {
+        honor.context_key: honor.awarded_bonus_pts
+        for honor in repo.honors if honor.honor_type == IndividualHonorType.TOP_SCORER
+    }
+    assert scorer == {"overall": 1500, "competition:2026:1": 1200}

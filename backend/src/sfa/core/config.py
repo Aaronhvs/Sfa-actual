@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     INGEST_RECONCILE_HOUR_UTC: int = 4
     INGEST_RECONCILE_LOOKBACK_DAYS: int = 3
     NATIONAL_TEAM_ELO_DEFAULT_K: float = 20.0
+    # In-season bonuses (league leaders, live awards, season number ones).
+    LIVE_BONUSES_ENABLED: bool = False
 
     # External APIs
     API_FOOTBALL_KEY: str = ""

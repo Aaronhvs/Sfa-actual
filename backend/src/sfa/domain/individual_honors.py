@@ -12,6 +12,9 @@ class IndividualHonorType(str, Enum):
     TOP_ASSISTER = "top_assister"
     BEST_DRIBBLER = "best_dribbler"
     DUEL_KING = "duel_king"
+    LEAGUE_LEADER = "league_leader"
+    CHAMPIONS_PODIUM = "champions_podium"
+    SEASON_LEAD = "season_lead"
 
 
 class HonorScopeCategory(str, Enum):

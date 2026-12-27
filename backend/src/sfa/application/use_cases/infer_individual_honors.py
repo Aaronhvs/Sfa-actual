@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 
+from sfa.application.use_cases.calculate_live_bonuses import CalculateLiveBonusesUseCase
 from sfa.domain.individual_honors import (
     HonorCandidateStats,
     HonorCompetitionDTO,
@@ -31,7 +32,9 @@ class InferIndividualHonorsUseCase:
         honor_repo: IndividualHonorRepositoryPort,
         season_repo: SeasonRepositoryProtocol,
         rules_version_repo: ScoringRulesVersionRepositoryPort,
+        live_bonuses: CalculateLiveBonusesUseCase | None = None,
     ) -> None:
+        self._live_bonuses = live_bonuses
         self._honor_repo = honor_repo
         self._season_repo = season_repo
         self._rules_version_repo = rules_version_repo
@@ -96,6 +99,14 @@ class InferIndividualHonorsUseCase:
                 ))
 
         honors = self._apply_player_cap(honors, config.individual_honor_bonus_cap)
+        live = self._live_bonuses
+        if live is not None and live.applies_to(scope):
+            honors = [
+                replace(honor, awarded_bonus_pts=round(honor.raw_bonus_pts * live.policy.live_honor_ratio))
+                if honor.calculation_details.get("provisional") else honor
+                for honor in honors
+            ]
+            honors.extend(await live.execute(scope, rules_version_id, config.competition_bonus_weights))
         await self._honor_repo.replace_scope_honors(scope.key, rules_version_id, honors)
         logger.info(
             "[InferIndividualHonorsUseCase] scope=%s honors=%d players=%d",
