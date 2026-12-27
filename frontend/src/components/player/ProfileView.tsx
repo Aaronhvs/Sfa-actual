@@ -1058,7 +1058,7 @@ function HonorList({ title, items }: { title: string; items: PlayerIndividualHon
             <span className="pf-runs__copy">
               <strong>{honor.is_provisional && 'Va líder: '}{honorLabel(honor)}</strong>
               <small>{honorContext(honor)} · {honorEvidence(honor)}</small>
-              {honor.is_provisional && !!honor.pending_bonus_pts && <small>+{pts(honor.pending_bonus_pts)} si termina primero</small>}
+              {honor.is_provisional && !!honor.pending_bonus_pts && <small>{pts(honor.pending_bonus_pts)} en total si termina primero</small>}
             </span>
             {honor.bonus_pts > 0 && <b>+{pts(honor.bonus_pts)}</b>}
           </li>
