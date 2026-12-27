@@ -335,6 +335,17 @@ async def _run_elo_update_then_recalculate(
     )
 
 
+async def _refresh_individual_honors(season: str, rules_version_id: int) -> None:
+    """Keep leaders current and pay each honor once its competition has finished."""
+    from sfa.tasks.infer_individual_honors_task import _run as _run_individual_honors
+
+    try:
+        await _run_individual_honors(f"season-{season}", rules_version_id)
+    except Exception:
+        # Scores are already committed; the next cycle retries the honors.
+        logger.exception("[_refresh_individual_honors] Failed season=%s", season)
+
+
 async def _run_elo_pools_then_recalculate(
     season: str,
     rules_version_id: int,
@@ -399,6 +410,8 @@ async def _run_elo_pools_then_recalculate(
                     else "ranking"
                 ),
             )
+            if club_competition_ids:
+                await _refresh_individual_honors(season, rules_version_id)
         finally:
             await lock_session.execute(
                 text("SELECT pg_advisory_unlock(:key)"),

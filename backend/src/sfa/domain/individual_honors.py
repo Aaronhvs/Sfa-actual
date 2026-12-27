@@ -118,6 +118,8 @@ class PlayerIndividualHonorDTO:
     metric_total: int | None
     metric_rate: float | None
     bonus_pts: int
+    is_provisional: bool = False
+    pending_bonus_pts: int = 0
 
 
 @dataclass(frozen=True)
@@ -132,6 +134,12 @@ class IndividualHonorRepositoryPort(Protocol):
     async def get_competitions_for_scope(
         self, scope: AwardPeriodScope
     ) -> list[HonorCompetitionDTO]: ...
+
+    async def get_finished_competitions(
+        self, scope: AwardPeriodScope
+    ) -> set[tuple[str, int]]:
+        """(season, competition_id) pairs with every fixture played and a decided ending."""
+        ...
 
     async def get_candidate_stats(
         self,

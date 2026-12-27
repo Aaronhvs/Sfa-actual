@@ -145,6 +145,8 @@ class PlayerIndividualHonorSchema(BaseModel):
     metric_total: int | None = Field(default=None, ge=0)
     metric_rate: float | None = Field(default=None, ge=0, le=1)
     bonus_pts: int = Field(ge=0)
+    is_provisional: bool = False
+    pending_bonus_pts: int = Field(default=0, ge=0)
 
 
 class PlayerLeadGroupSchema(BaseModel):

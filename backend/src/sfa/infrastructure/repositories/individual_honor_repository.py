@@ -20,6 +20,12 @@ from sfa.infrastructure.models.individual_honors.models import IndividualHonorMo
 from sfa.infrastructure.models.player_stats.models import PlayerStats
 
 
+# Postponed or suspended fixtures still have to be played, so they keep a competition open.
+_CLOSED_STATUSES = ("FT", "AET", "PEN", "AWD", "WO", "CANC", "ABD")
+# Teams with fewer regular home fixtures only joined for a relegation play-off.
+_MIN_LEAGUE_HOME_FIXTURES = 10
+
+
 def _scope_filter(scope: AwardPeriodScope):
     return or_(
         *[
@@ -30,6 +36,10 @@ def _scope_filter(scope: AwardPeriodScope):
             for source in scope.sources
         ]
     )
+
+
+def _is_provisional(row: IndividualHonorModel) -> bool:
+    return bool((row.calculation_details or {}).get("provisional"))
 
 
 class IndividualHonorRepository(IndividualHonorRepositoryPort):
@@ -57,6 +67,43 @@ class IndividualHonorRepository(IndividualHonorRepositoryPort):
             for season, competition_id in sorted(scope.pairs)
             if competition_id in names
         ]
+
+    async def get_finished_competitions(
+        self, scope: AwardPeriodScope
+    ) -> set[tuple[str, int]]:
+        rows = (
+            await self._session.execute(
+                select(
+                    Fixture.season,
+                    Fixture.competition_id,
+                    Fixture.stage,
+                    Fixture.home_team_id,
+                    func.count().label("total"),
+                    func.count().filter(Fixture.status.in_(_CLOSED_STATUSES)).label("closed"),
+                )
+                .where(_scope_filter(scope))
+                .group_by(
+                    Fixture.season, Fixture.competition_id,
+                    Fixture.stage, Fixture.home_team_id,
+                )
+            )
+        ).mappings().all()
+        grouped: dict[tuple[str, int], list] = {}
+        for row in rows:
+            grouped.setdefault((str(row["season"]), int(row["competition_id"])), []).append(row)
+        finished: set[tuple[str, int]] = set()
+        for pair, items in grouped.items():
+            if any(item["closed"] < item["total"] for item in items):
+                continue
+            regular = [
+                int(item["total"]) for item in items
+                if item["stage"] == "regular" and item["total"] >= _MIN_LEAGUE_HOME_FIXTURES
+            ]
+            # A league needs its full double round-robin; any other competition needs its final.
+            league_done = bool(regular) and sum(regular) >= len(regular) * (len(regular) - 1)
+            if league_done or any(item["stage"] == "final" for item in items):
+                finished.add(pair)
+        return finished
 
     async def get_candidate_stats(
         self,
@@ -155,6 +202,8 @@ class IndividualHonorRepository(IndividualHonorRepositoryPort):
                 metric_total=row.metric_total,
                 metric_rate=float(row.metric_rate) if row.metric_rate is not None else None,
                 bonus_pts=row.awarded_bonus_pts,
+                is_provisional=_is_provisional(row),
+                pending_bonus_pts=row.raw_bonus_pts if _is_provisional(row) else 0,
             )
             for row in rows
         ]

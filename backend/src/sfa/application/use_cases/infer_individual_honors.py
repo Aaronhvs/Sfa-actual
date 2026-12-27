@@ -51,6 +51,7 @@ class InferIndividualHonorsUseCase:
         config = rules_version.config
         honors: list[IndividualHonor] = []
         competitions = await self._honor_repo.get_competitions_for_scope(scope)
+        finished = await self._honor_repo.get_finished_competitions(scope)
 
         overall_category = (
             HonorScopeCategory.WORLD_CUP
@@ -69,6 +70,7 @@ class InferIndividualHonorsUseCase:
             points=config.individual_honor_points.get(overall_category.value, {}),
             thresholds=config.individual_honor_thresholds.get(overall_category.value, {}),
             rules_version_id=rules_version_id,
+            is_final=scope.pairs <= finished,
         ))
 
         if scope.kind == ScopeKind.AWARD_PERIOD:
@@ -90,6 +92,7 @@ class InferIndividualHonorsUseCase:
                     points=config.individual_honor_points.get(category.value, {}),
                     thresholds=config.individual_honor_thresholds.get(category.value, {}),
                     rules_version_id=rules_version_id,
+                    is_final=(competition.season, competition.competition_id) in finished,
                 ))
 
         honors = self._apply_player_cap(honors, config.individual_honor_bonus_cap)
@@ -135,6 +138,7 @@ class InferIndividualHonorsUseCase:
         points: dict[str, int],
         thresholds: dict[str, int],
         rules_version_id: int,
+        is_final: bool,
     ) -> list[IndividualHonor]:
         if not candidates or not points:
             return []
@@ -196,6 +200,7 @@ class InferIndividualHonorsUseCase:
                 competition_id=competition_id,
                 raw_points=int(points.get(honor_type.value, 0)),
                 rules_version_id=rules_version_id,
+                is_final=is_final,
             )
             for honor_type, candidate in selections
             if int(points.get(honor_type.value, 0)) > 0
@@ -214,6 +219,7 @@ class InferIndividualHonorsUseCase:
         competition_id: int | None,
         raw_points: int,
         rules_version_id: int,
+        is_final: bool,
     ) -> IndividualHonor:
         metric_value: float
         metric_total: int | None = None
@@ -247,7 +253,8 @@ class InferIndividualHonorsUseCase:
             metric_total=metric_total,
             metric_rate=metric_rate,
             raw_bonus_pts=raw_points,
-            awarded_bonus_pts=raw_points,
+            # The current leader earns nothing until the competition is over.
+            awarded_bonus_pts=raw_points if is_final else 0,
             calculation_details={
                 "goals": candidate.goals,
                 "assists": candidate.assists,
@@ -256,6 +263,7 @@ class InferIndividualHonorsUseCase:
                 "dribbles_attempts": candidate.dribbles_attempts,
                 "duels_won": candidate.duels_won,
                 "duels_total": candidate.duels_total,
+                **({} if is_final else {"provisional": True}),
             },
         )
 
@@ -273,6 +281,9 @@ class InferIndividualHonorsUseCase:
             ),
         )
         for honor in ordered:
+            if honor.calculation_details.get("provisional"):
+                awarded_by_identity[(honor.context_key, honor.honor_type.value)] = 0
+                continue
             remaining = remaining_by_player.setdefault(honor.player_id, cap)
             awarded = min(honor.raw_bonus_pts, remaining)
             awarded_by_identity[(honor.context_key, honor.honor_type.value)] = awarded

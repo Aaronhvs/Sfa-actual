@@ -533,6 +533,9 @@ export interface PlayerIndividualHonor {
   metric_total: number | null
   metric_rate: number | null
   bonus_pts: number
+  /** True while the competition is still running: the player leads but earns no points yet. */
+  is_provisional?: boolean
+  pending_bonus_pts?: number
 }
 
 export type PlayerLeadMetric =

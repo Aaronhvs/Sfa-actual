@@ -123,3 +123,6 @@ def test_world_cup_knockout_rounds_map_to_scoring_stages() -> None:
     assert provider.get_stage("Semi-finals", "World Cup") == "semi"
     assert provider.get_stage("3rd Place Final", "World Cup") == "third_place"
     assert provider.get_stage("Final", "World Cup") == "final"
+    assert provider.get_stage("1/128-finals", "FA Cup") == "regular"
+    assert provider.get_stage("1/8-finals", "FA Cup") == "round_of_16"
+    assert provider.get_stage("1/2-finals", "FA Cup") == "semi"

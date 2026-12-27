@@ -1038,27 +1038,46 @@ export function ProfileHonors({ achievements, honors }: { achievements: PlayerCo
               </ul>
             </div>
           )}
-          {honors.length > 0 && (
-            <div className="pf-runs">
-              <span className="pf-eyebrow">Distinciones individuales</span>
-              <ul>
-                {honors.map((honor) => (
-                  <li key={honor.honor_id}>
-                    <span className="pf-runs__badge is-award" aria-hidden="true">★</span>
-                    <span className="pf-runs__copy">
-                      <strong>{HONOR_LABELS[honor.honor_type] ?? honor.honor_type}</strong>
-                      <small>{honor.context_label} · {honor.scope_label} · {honorEvidence(honor)}</small>
-                    </span>
-                    {honor.bonus_pts > 0 && <b>+{pts(honor.bonus_pts)}</b>}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <HonorList title="Distinciones individuales" items={honors.filter((honor) => !honor.is_provisional)} />
+          <HonorList title="En juego · suman al terminar" items={honors.filter((honor) => honor.is_provisional)} />
         </div>
       )}
     </section>
   )
+}
+
+function HonorList({ title, items }: { title: string; items: PlayerIndividualHonor[] }) {
+  if (items.length === 0) return null
+  return (
+    <div className="pf-runs">
+      <span className="pf-eyebrow">{title}</span>
+      <ul>
+        {items.map((honor) => (
+          <li key={honor.honor_id}>
+            <span className="pf-runs__badge is-award" aria-hidden="true">{honor.is_provisional ? '☆' : '★'}</span>
+            <span className="pf-runs__copy">
+              <strong>{honor.is_provisional && 'Va líder: '}{honorLabel(honor)}</strong>
+              <small>{honorContext(honor)} · {honorEvidence(honor)}</small>
+            </span>
+            {honor.bonus_pts > 0 && <b>+{pts(honor.bonus_pts)}</b>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** The season award covers every competition; a league or tournament has its own top scorer. */
+function honorLabel(honor: PlayerIndividualHonor) {
+  if (honor.honor_type === 'top_scorer' && honor.competition_id != null) {
+    return honor.context_label === 'La Liga' ? 'Pichichi' : 'Máximo goleador'
+  }
+  return HONOR_LABELS[honor.honor_type] ?? honor.honor_type
+}
+
+function honorContext(honor: PlayerIndividualHonor) {
+  if (honor.competition_id == null) return `Todas las competiciones · ${honor.scope_label}`
+  return honor.context_label === honor.scope_label ? honor.scope_label : `${honor.context_label} · ${honor.scope_label}`
 }
 
 function honorEvidence(honor: PlayerIndividualHonor) {

@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 from datetime import date, datetime
 
 import httpx
@@ -49,6 +50,11 @@ ROUND_TO_STAGE: dict[str, str] = {
     "3rd place final": "third_place",
     "final":           "final",
 }
+
+
+# Fractional names ("1/128-finals") count ties, so only the last rounds are real KO phases.
+FRACTIONAL_ROUND = re.compile(r"^1/(\d+)[- ]finals?")
+FRACTION_TO_STAGE: dict[int, str] = {16: "round_of_32", 8: "round_of_16", 4: "quarter", 2: "semi"}
 
 
 class APIFootballProvider:
@@ -797,6 +803,9 @@ class APIFootballProvider:
     def get_stage(self, round_str: str, league_name: str) -> str:
         """Map API-Football round string → SFA stage."""
         key = round_str.lower().strip()
+        fraction = FRACTIONAL_ROUND.match(key)
+        if fraction is not None:
+            return FRACTION_TO_STAGE.get(int(fraction.group(1)), "regular")
         for pattern, stage in ROUND_TO_STAGE.items():
             if pattern in key:
                 return stage

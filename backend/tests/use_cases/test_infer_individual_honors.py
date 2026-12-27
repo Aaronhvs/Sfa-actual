@@ -27,7 +27,9 @@ class FakeHonorRepository(IndividualHonorRepositoryPort):
         self,
         candidates: list[HonorCandidateStats],
         competitions: list[HonorCompetitionDTO] | None = None,
+        finished: set[tuple[str, int]] | None = None,
     ) -> None:
+        self.finished = finished
         self.candidates = candidates
         self.competitions = competitions or []
         self.honors: list[IndividualHonor] = []
@@ -37,6 +39,11 @@ class FakeHonorRepository(IndividualHonorRepositoryPort):
         self, scope: AwardPeriodScope
     ) -> list[HonorCompetitionDTO]:
         return self.competitions
+
+    async def get_finished_competitions(
+        self, scope: AwardPeriodScope
+    ) -> set[tuple[str, int]]:
+        return set(scope.pairs) if self.finished is None else self.finished
 
     async def get_candidate_stats(
         self,
@@ -174,3 +181,57 @@ async def test_recalculation_replaces_scope_instead_of_duplicating() -> None:
 
     assert repo.replace_calls == 2
     assert len(repo.honors) == first_count
+
+
+def _two_competition_scope() -> AwardPeriodScope:
+    return AwardPeriodScope(
+        key="season-2026",
+        label="2026/2027",
+        kind=ScopeKind.AWARD_PERIOD,
+        sources=(ScoreSource("2026", (1, 2)),),
+    )
+
+
+async def _infer(finished: set[tuple[str, int]]) -> FakeHonorRepository:
+    repo = FakeHonorRepository(
+        [
+            HonorCandidateStats(35, 27, 4, 1496, 28, 51, 56, 111),
+            HonorCandidateStats(34, 14, 15, 1500, 60, 90, 120, 200),
+        ],
+        [HonorCompetitionDTO(1, "La Liga", "2026"), HonorCompetitionDTO(2, "Champions League", "2026")],
+        finished,
+    )
+    await InferIndividualHonorsUseCase(
+        repo, FakeSeasonRepository(_two_competition_scope()), FakeRulesRepository()
+    ).execute("season-2026", 4)
+    return repo
+
+
+@pytest.mark.anyio
+async def test_leader_earns_nothing_while_competitions_are_running() -> None:
+    repo = await _infer(set())
+
+    assert repo.honors
+    assert all(honor.awarded_bonus_pts == 0 and honor.raw_bonus_pts > 0 for honor in repo.honors)
+    assert all(honor.calculation_details["provisional"] for honor in repo.honors)
+
+
+@pytest.mark.anyio
+async def test_finished_league_pays_while_season_award_waits() -> None:
+    repo = await _infer({("2026", 1)})
+
+    for honor in repo.honors:
+        is_league = honor.context_key == "competition:2026:1"
+        assert honor.awarded_bonus_pts == (honor.raw_bonus_pts if is_league else 0)
+
+
+@pytest.mark.anyio
+async def test_league_and_season_top_scorer_both_pay_once_all_is_finished() -> None:
+    repo = await _infer({("2026", 1), ("2026", 2)})
+
+    scorer = {
+        honor.context_key: honor.awarded_bonus_pts
+        for honor in repo.honors if honor.honor_type == IndividualHonorType.TOP_SCORER
+    }
+    assert scorer["overall"] == 3000
+    assert scorer["competition:2026:1"] == 1200
